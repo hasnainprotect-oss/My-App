@@ -236,7 +236,7 @@ class ScreenDetector(
                 val isBall = !ign && !isFelt
                 val mx = max(r, max(g, b))
                 val mn = min(r, min(g, b))
-                val isWhite = !ign && mn > 185 && mx - mn < 50
+                val isWhite = !ign && mn > 170 && mx - mn < 60
                 white[idx] = isWhite
                 lineW[idx] = !ign && r > 140 && g > 170 && b > 170
                 if (isBall) rowBall++
@@ -261,6 +261,8 @@ class ScreenDetector(
         val area = (2 * h + 1) * (2 * h + 1)
         val hIn = max(1, h / 2)
         val areaIn = (2 * hIn + 1) * (2 * hIn + 1)
+        val hBig = max(h + 1, (1.7f * rc).toInt())
+        val areaBig = (2 * hBig + 1) * (2 * hBig + 1)
         val cands = ArrayList<Triple<Int, Int, Float>>()
         var cy = h
         while (cy < th - h) {
@@ -271,7 +273,10 @@ class ScreenDetector(
                 if (valid > area / 2) {
                     val score = box(ballI, cx, cy, h).toFloat() / valid
                     // centre must be solid too (rejects the game's hollow aim ring)
-                    if (score > 0.85f && box(ballI, cx, cy, hIn).toFloat() / areaIn > 0.9f) {
+                    // and it must be a ball, not a big dark panel (rejects pop-ups over the table)
+                    if (score > 0.85f && box(ballI, cx, cy, hIn).toFloat() / areaIn > 0.9f &&
+                        box(ballI, cx, cy, hBig).toFloat() / areaBig < 0.8f
+                    ) {
                         cands.add(Triple(cx, cy, score))
                     }
                 }
@@ -285,7 +290,7 @@ class ScreenDetector(
         for ((cx2, cy2, _) in cands) {
             if (balls.any { hypot(it.x - cx2, it.y - cy2) < minD }) continue
             balls.add(Ball(cx2.toFloat(), cy2.toFloat()))
-            if (balls.size >= 20) break
+            if (balls.size >= 30) break
         }
         if (balls.isEmpty()) return null
         val ballMask = BooleanArray(tw * th)
@@ -317,41 +322,57 @@ class ScreenDetector(
             val valid = max(1, area - ign)
             b.whiteness = box(whiteI, b.x.toInt(), b.y.toInt(), h).toFloat() / valid
         }
-        val cue = balls.maxByOrNull { it.whiteness } ?: return null
-        if (cue.whiteness < 0.45f) return null
 
-        // 7. direction of the game's own thin white aim line leaving the cue ball
+        // 7. the cue ball = a whitish ball with the game's thin white aim line leaving it
         fun whiteAt(px: Int, py: Int): Boolean {
             if (px < 1 || py < 1 || px >= tw - 1 || py >= th - 1) return false
             for (yy in py - 1..py + 1) for (xx in px - 1..px + 1) if (lineW[yy * tw + xx]) return true
             return false
         }
-        fun rayScore(a: Double): Int {
+        fun rayScore(b: Ball, a: Double): Int {
             val c = cos(a).toFloat()
             val sn = sin(a).toFloat()
             var cnt = 0
             var t = 1.5f * rc
             while (t < 7f * rc) {
-                if (whiteAt((cue.x + c * t).toInt(), (cue.y + sn * t).toInt())) cnt++
+                if (whiteAt((b.x + c * t).toInt(), (b.y + sn * t).toInt())) cnt++
                 t += 1f
             }
             return cnt
         }
+        var cueOrNull: Ball? = null
         var bestA = 0.0
         var bestS = -1
-        for (deg in 0 until 360) {
-            val a = Math.toRadians(deg.toDouble())
-            val sc = rayScore(a)
-            if (sc > bestS) { bestS = sc; bestA = a }
+        for (b in balls) {
+            if (b.whiteness < 0.3f) continue
+            var deg = 0
+            while (deg < 360) {
+                val a = Math.toRadians(deg.toDouble())
+                val sc = rayScore(b, a)
+                if (sc > bestS) { bestS = sc; bestA = a; cueOrNull = b }
+                deg += 2
+            }
         }
+        val cue = cueOrNull ?: return null
         val samples = (5.5f * rc).toInt()
         if (bestS < samples * 0.5f) return null
+        fun cueScore(a: Double) = rayScore(cue, a)
+        run {
+            var d2 = -2.0
+            val base = bestA
+            while (d2 <= 2.0) {
+                val a = base + Math.toRadians(d2)
+                val sc = cueScore(a)
+                if (sc > bestS) { bestS = sc; bestA = a }
+                d2 += 1.0
+            }
+        }
         var fine = bestA
         var fineS = bestS
         var da = -1.0
         while (da <= 1.0) {
             val a = bestA + Math.toRadians(da)
-            val sc = rayScore(a)
+            val sc = cueScore(a)
             if (sc > fineS) { fineS = sc; fine = a }
             da += 0.1
         }
