@@ -5,6 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.res.Configuration
+import android.media.projection.MediaProjectionManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -28,6 +30,7 @@ class OverlayService : Service() {
     private lateinit var toggle: TextView
     private lateinit var toggleParams: WindowManager.LayoutParams
     private var mode = Mode.OFF
+    private var detector: ScreenDetector? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -35,7 +38,7 @@ class OverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        startAsForeground()
+        startAsForeground(false)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
         // Full-screen layer that draws the lines
@@ -125,12 +128,50 @@ class OverlayService : Service() {
         wm.addView(toggle, toggleParams)
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val code = intent?.getIntExtra("code", 0) ?: 0
+        @Suppress("DEPRECATION")
+        val data: Intent? = intent?.getParcelableExtra("data")
+        if (code == android.app.Activity.RESULT_OK && data != null) {
+            startAsForeground(true)
+            detector?.release()
+            detector = null
+            try {
+                val mpm = getSystemService(MediaProjectionManager::class.java)
+                val projection = mpm.getMediaProjection(code, data)
+                if (projection != null) {
+                    val det = ScreenDetector(
+                        this, projection,
+                        snapProvider = { aimView.snap },
+                        onResult = { res -> aimView.post { if (mode == Mode.LOCK) aimView.setAuto(res) } }
+                    )
+                    det.start()
+                    detector = det
+                }
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(this, "Auto shuru nahi hua: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            }
+            aimView.autoMode = detector != null
+            applyMode()
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        detector?.onRotate()
+    }
+
     private fun nextMode() {
         mode = when (mode) {
             Mode.OFF -> Mode.EDIT
             Mode.EDIT -> Mode.LOCK
             Mode.LOCK -> Mode.OFF
         }
+        applyMode()
+    }
+
+    private fun applyMode() {
         val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         when (mode) {
@@ -147,15 +188,17 @@ class OverlayService : Service() {
             Mode.LOCK -> {
                 aimView.visibility = View.VISIBLE
                 aimParams.flags = base or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                toggle.text = "LOCK"
+                toggle.text = if (detector != null) "AUTO" else "LOCK"
             }
         }
         aimView.editing = mode == Mode.EDIT
+        detector?.enabled = mode == Mode.LOCK
+        if (mode != Mode.LOCK) aimView.setAuto(null)
         wm.updateViewLayout(aimView, aimParams)
         aimView.invalidate()
     }
 
-    private fun startAsForeground() {
+    private fun startAsForeground(capture: Boolean) {
         val channelId = "aim_overlay"
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
@@ -168,13 +211,19 @@ class OverlayService : Service() {
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            if (capture) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            startForeground(1, n, type)
+        } else if (Build.VERSION.SDK_INT >= 29 && capture) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         } else {
             startForeground(1, n)
         }
     }
 
     override fun onDestroy() {
+        detector?.release()
+        detector = null
         try { wm.removeView(toggle) } catch (_: Exception) {}
         try { wm.removeView(aimView) } catch (_: Exception) {}
         super.onDestroy()
