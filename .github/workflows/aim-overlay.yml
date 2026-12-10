@@ -8,6 +8,9 @@ on:
       - '.github/workflows/aim-overlay.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -33,3 +36,13 @@ jobs:
         with:
           name: aim-line-apk
           path: aim-overlay/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk AimLine.apk
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: aim-line
+          name: Aim Line APK
+          body: Aim Line app ki APK. Neeche AimLine.apk par tap karke download karein.
+          files: aim-overlay/AimLine.apk
