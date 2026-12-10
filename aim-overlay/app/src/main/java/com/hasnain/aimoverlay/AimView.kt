@@ -65,33 +65,52 @@ class AimView(context: Context) : View(context) {
         setShadowLayer(3 * d, 0f, 0f, Color.BLACK)
     }
 
+    private var key = "L"   // separate layout for landscape and portrait
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (ready) return
-        val wf = w.toFloat()
-        val hf = h.toFloat()
-        fun load(key: String, def: Float) = prefs.getFloat(key, def)
-        tl.set(load("tlx", wf * 0.12f), load("tly", hf * 0.18f))
-        br.set(load("brx", wf * 0.88f), load("bry", hf * 0.86f))
-        cue.set(load("cx", wf * 0.30f), load("cy", hf * 0.52f))
-        obj.set(load("ox", wf * 0.62f), load("oy", hf * 0.42f))
-        pocket.set(load("px", br.x), load("py", tl.y))
-        r = load("r", (br.x - tl.x) / 50f)
+        if (w == 0 || h == 0) return
+        key = if (w >= h) "L" else "P"
+        load(w.toFloat(), h.toFloat(), false)
         ready = true
+        invalidate()
+    }
+
+    private fun load(wf: Float, hf: Float, reset: Boolean) {
+        fun f(name: String, def: Float) = if (reset) def else prefs.getFloat(key + name, def)
+        tl.set(f("tlx", wf * 0.19f), f("tly", hf * 0.24f))
+        br.set(f("brx", wf * 0.81f), f("bry", hf * 0.91f))
+        cue.set(f("cx", wf * 0.35f), f("cy", hf * 0.57f))
+        obj.set(f("ox", wf * 0.60f), f("oy", hf * 0.45f))
+        pocket.set(f("px", br.x), f("py", tl.y))
+        r = f("r", min(wf, hf) * 0.018f)
+    }
+
+    /** Puts every handle back to its default place (long-press on AIM button). */
+    fun reset() {
+        if (width == 0) return
+        load(width.toFloat(), height.toFloat(), true)
+        save()
+        invalidate()
     }
 
     private fun save() {
         prefs.edit()
-            .putFloat("tlx", tl.x).putFloat("tly", tl.y)
-            .putFloat("brx", br.x).putFloat("bry", br.y)
-            .putFloat("cx", cue.x).putFloat("cy", cue.y)
-            .putFloat("ox", obj.x).putFloat("oy", obj.y)
-            .putFloat("px", pocket.x).putFloat("py", pocket.y)
-            .putFloat("r", r)
+            .putFloat(key + "tlx", tl.x).putFloat(key + "tly", tl.y)
+            .putFloat(key + "brx", br.x).putFloat(key + "bry", br.y)
+            .putFloat(key + "cx", cue.x).putFloat(key + "cy", cue.y)
+            .putFloat(key + "ox", obj.x).putFloat(key + "oy", obj.y)
+            .putFloat(key + "px", pocket.x).putFloat(key + "py", pocket.y)
+            .putFloat(key + "r", r)
             .apply()
     }
 
-    private fun sizeDot() = PointF(cue.x + r + 14 * d, cue.y - r - 14 * d)
+    private fun sizeDot(): PointF {
+        val off = r + 14 * d
+        val x = if (cue.x + off < width - 10 * d) cue.x + off else cue.x - off
+        val y = if (cue.y - off > 10 * d) cue.y - off else cue.y + off
+        return PointF(x, y)
+    }
 
     private fun line(c: Canvas, a: PointF, b: PointF, p: Paint) {
         c.drawLine(a.x, a.y, b.x, b.y, shadow)
@@ -239,7 +258,7 @@ class AimView(context: Context) : View(context) {
                     3 -> obj.set(e.x, e.y)
                     4 -> pocket.set(e.x, e.y)
                     5 -> {
-                        val dist = max(abs(e.x - cue.x), abs(cue.y - e.y)) - 14 * d
+                        val dist = max(abs(e.x - cue.x), abs(e.y - cue.y)) - 14 * d
                         r = dist.coerceIn(4 * d, 40 * d)
                     }
                 }

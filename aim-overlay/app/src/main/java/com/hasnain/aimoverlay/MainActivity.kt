@@ -37,7 +37,7 @@ class MainActivity : Activity() {
                 4. Dobara tap → LOCK mode: line dikhti rahegi, aur aap game mein shot le sakte hain
                 5. Teesri baar tap → line chhup jaayegi
 
-                Safed ball ke saath wala chhota dot ball ka size badalta hai. Button ko kheench ke kahin bhi rakh sakte hain.
+                Safed ball ke saath wala chhota dot ball ka size badalta hai. Button ko kheench ke kahin bhi rakh sakte hain. AIM button ko 1 second daba ke rakhne se sab kuch reset ho jaata hai.
             """.trimIndent()
         }
 

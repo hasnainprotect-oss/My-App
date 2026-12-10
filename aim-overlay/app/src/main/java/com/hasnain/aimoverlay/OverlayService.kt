@@ -88,6 +88,7 @@ class OverlayService : Service() {
             var ox = 0
             var oy = 0
             var moved = false
+            var downTime = 0L
 
             override fun onTouch(v: View, e: MotionEvent): Boolean {
                 when (e.action) {
@@ -95,6 +96,7 @@ class OverlayService : Service() {
                         sx = e.rawX; sy = e.rawY
                         ox = toggleParams.x; oy = toggleParams.y
                         moved = false
+                        downTime = System.currentTimeMillis()
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val dx = e.rawX - sx
@@ -106,7 +108,16 @@ class OverlayService : Service() {
                             wm.updateViewLayout(toggle, toggleParams)
                         }
                     }
-                    MotionEvent.ACTION_UP -> if (!moved) nextMode()
+                    MotionEvent.ACTION_UP -> if (!moved) {
+                        if (System.currentTimeMillis() - downTime > 700) {
+                            aimView.reset()
+                            android.widget.Toast.makeText(
+                                this@OverlayService, "Reset ho gaya", android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            nextMode()
+                        }
+                    }
                 }
                 return true
             }
