@@ -143,7 +143,7 @@ class OverlayService : Service() {
                     val det = ScreenDetector(
                         this, projection,
                         snapProvider = { aimView.snap },
-                        onResult = { res -> aimView.post { if (mode == Mode.LOCK) aimView.setAuto(res) } }
+                        onResult = { res -> aimView.post { onAuto(res) } }
                     )
                     det.start()
                     detector = det
@@ -155,6 +155,19 @@ class OverlayService : Service() {
             applyMode()
         }
         return START_NOT_STICKY
+    }
+
+    private var lastGood = 0L
+
+    private fun onAuto(res: AutoResult?) {
+        if (mode != Mode.LOCK) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (res != null) {
+            lastGood = now
+            aimView.setAuto(res)
+        } else if (now - lastGood > 700) {
+            aimView.setAuto(null)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

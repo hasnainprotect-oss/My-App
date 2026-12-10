@@ -288,6 +288,28 @@ class ScreenDetector(
             if (balls.size >= 20) break
         }
         if (balls.isEmpty()) return null
+        val ballMask = BooleanArray(tw * th)
+        for (k in 0 until tw * th) {
+            val r = rr[k]; val g = gg[k]; val b = bb[k]
+            ballMask[k] = !ignore[k] && !(b - r > 70 && g - r > 45 && b > 80 && g * 10 > b * 6)
+        }
+        val refined = ArrayList<Ball>()
+        val cr = (1.1f * rc).toInt()
+        for (b in balls) {
+            var sxs = 0f; var sys = 0f; var cnt = 0
+            val bx = b.x.toInt(); val by = b.y.toInt()
+            for (yy in by - cr..by + cr) {
+                if (yy < 0 || yy >= th) continue
+                for (xx in bx - cr..bx + cr) {
+                    if (xx < 0 || xx >= tw) continue
+                    if ((xx - bx) * (xx - bx) + (yy - by) * (yy - by) > cr * cr) continue
+                    if (ballMask[yy * tw + xx]) { sxs += xx; sys += yy; cnt++ }
+                }
+            }
+            refined.add(if (cnt > 5) Ball(sxs / cnt, sys / cnt) else b)
+        }
+        balls.clear()
+        balls.addAll(refined)
 
         // 6. the cue ball is the whitest one
         for (b in balls) {
@@ -333,25 +355,79 @@ class ScreenDetector(
             if (sc > fineS) { fineS = sc; fine = a }
             da += 0.1
         }
-        val dir = PointF(cos(fine).toFloat(), sin(fine).toFloat())
-
-        // the game's line ends at its own aim ring; that ring is not a ball
-        run {
+        // fit the game's line precisely (it passes through the true cue ball centre)
+        var dirX = cos(fine).toFloat()
+        var dirY = sin(fine).toFloat()
+        val gapMax = max(4, min(15, rc.toInt()))
+        fun lineEnd(ox: Float, oy: Float, dx: Float, dy: Float): Float {
             var t = 1.5f * rc
             var last = t
             var gap = 0
             while (t < tw + th) {
-                if (whiteAt((cue.x + dir.x * t).toInt(), (cue.y + dir.y * t).toInt())) {
+                if (whiteAt((ox + dx * t).toInt(), (oy + dy * t).toInt())) {
                     last = t; gap = 0
                 } else {
                     gap++
-                    if (gap > 15) break
+                    if (gap > gapMax) break
                 }
                 t += 1f
             }
-            val ringX = cue.x + dir.x * (last + rc)
-            val ringY = cue.y + dir.y * (last + rc)
-            balls.removeAll { it !== cue && hypot(it.x - ringX, it.y - ringY) < 1.5f * rc }
+            return last
+        }
+        var originX = cue.x
+        var originY = cue.y
+        run {
+            val end0 = lineEnd(cue.x, cue.y, dirX, dirY)
+            val px = -dirY
+            val py = dirX
+            var n0 = 0
+            var mx = 0.0; var my = 0.0
+            val xs = ArrayList<Float>(); val ys = ArrayList<Float>()
+            var t = 1.5f * rc
+            while (t < end0) {
+                for (o in -3..3) {
+                    val x = (cue.x + dirX * t + px * o).toInt()
+                    val yv = (cue.y + dirY * t + py * o).toInt()
+                    if (x < 0 || yv < 0 || x >= tw || yv >= th) continue
+                    if (lineW[yv * tw + x]) { xs.add(x.toFloat()); ys.add(yv.toFloat()); mx += x; my += yv; n0++ }
+                }
+                t += 1f
+            }
+            if (n0 >= 10 && end0 > 4f * rc) {
+                mx /= n0; my /= n0
+                var sxx = 0.0; var sxy = 0.0; var syy = 0.0
+                for (k in xs.indices) {
+                    val ddx = xs[k] - mx; val ddy = ys[k] - my
+                    sxx += ddx * ddx; sxy += ddx * ddy; syy += ddy * ddy
+                }
+                val ang = 0.5 * Math.atan2(2 * sxy, sxx - syy)
+                var fx = cos(ang).toFloat()
+                var fy = sin(ang).toFloat()
+                if (fx * dirX + fy * dirY < 0) { fx = -fx; fy = -fy }
+                if (fx * dirX + fy * dirY > 0.99f) {
+                    dirX = fx; dirY = fy
+                    // cue centre = point on the fitted line closest to the detected centre
+                    val along = (cue.x - mx) * fx + (cue.y - my) * fy
+                    originX = (mx + fx * along).toFloat()
+                    originY = (my + fy * along).toFloat()
+                }
+            }
+        }
+        val dir = PointF(dirX, dirY)
+        val ringT = lineEnd(originX, originY, dirX, dirY) + rc
+        val ring = PointF(originX + dirX * ringT, originY + dirY * ringT)
+        // the game's aim ring is not a ball
+        balls.removeAll { it !== cue && hypot(it.x - ring.x, it.y - ring.y) < 1.5f * rc }
+        // ball touching the ring = the ball the game says will be hit
+        var ringHit: Ball? = null
+        var bestErr = Float.MAX_VALUE
+        for (b in balls) {
+            if (b === cue) continue
+            val dd = hypot(b.x - ring.x, b.y - ring.y)
+            if (dd in (1.4f * rc)..(2.8f * rc)) {
+                val err = abs(dd - 2f * rc)
+                if (err < bestErr) { bestErr = err; ringHit = b }
+            }
         }
 
         // 8. physics: follow the cue ball, bounce off cushions, find the first ball it touches
@@ -415,11 +491,23 @@ class ScreenDetector(
         }
 
         val paths = ArrayList<Pair<Int, List<PointF>>>()
-        val cueTrace = trace(PointF(cue.x, cue.y), dir, setOf(cue), 3)
-        paths.add(Pair(0, cueTrace.pts))
+        val origin = PointF(originX, originY)
+        val hit: Ball?
+        val contact: PointF?
+        val hitDir: PointF
+        if (ringHit != null) {
+            paths.add(Pair(0, listOf(origin, ring)))
+            hit = ringHit
+            contact = ring
+            hitDir = dir
+        } else {
+            val cueTrace = trace(origin, dir, setOf(cue), 3)
+            paths.add(Pair(0, cueTrace.pts))
+            hit = cueTrace.hit
+            contact = cueTrace.contact
+            hitDir = cueTrace.dir
+        }
         var ghost: PointF? = null
-        val hit = cueTrace.hit
-        val contact = cueTrace.contact
         if (hit != null && contact != null) {
             ghost = contact
             var ox = hit.x - contact.x
@@ -429,7 +517,7 @@ class ScreenDetector(
                 ox /= ol; oy /= ol
                 val objTrace = trace(PointF(hit.x, hit.y), PointF(ox, oy), setOf(cue, hit), 2)
                 paths.add(Pair(1, objTrace.pts))
-                val ad = cueTrace.dir
+                val ad = hitDir
                 val dot = ad.x * ox + ad.y * oy
                 var tx = ad.x - dot * ox
                 var ty = ad.y - dot * oy
