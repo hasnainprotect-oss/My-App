@@ -220,6 +220,7 @@ class ScreenDetector(
         val whiteI = IntArray(iw * (th + 1))
         val ignI = IntArray(iw * (th + 1))
         val white = BooleanArray(tw * th)
+        val lineW = BooleanArray(tw * th)
         for (yy in 0 until th) {
             var rowBall = 0
             var rowWhite = 0
@@ -230,11 +231,14 @@ class ScreenDetector(
                 val g = gg[idx]
                 val b = bb[idx]
                 val ign = ignore[idx]
-                val isBall = !ign && abs(r - fr) + abs(g - fg) + abs(b - fb) > 100
+                // felt is blue/teal (dark at the edges, light in the middle); anything else is a ball
+                val isFelt = b - r > 70 && g - r > 45 && b > 80 && g * 10 > b * 6
+                val isBall = !ign && !isFelt
                 val mx = max(r, max(g, b))
                 val mn = min(r, min(g, b))
                 val isWhite = !ign && mn > 185 && mx - mn < 50
                 white[idx] = isWhite
+                lineW[idx] = !ign && r > 140 && g > 170 && b > 170
                 if (isBall) rowBall++
                 if (isWhite) rowWhite++
                 if (ign) rowIgn++
@@ -255,6 +259,8 @@ class ScreenDetector(
         // 5. ball centres: places where a box of ~1.3 ball size is almost all "not felt"
         val h = max(1, (0.65f * rc).toInt())
         val area = (2 * h + 1) * (2 * h + 1)
+        val hIn = max(1, h / 2)
+        val areaIn = (2 * hIn + 1) * (2 * hIn + 1)
         val cands = ArrayList<Triple<Int, Int, Float>>()
         var cy = h
         while (cy < th - h) {
@@ -264,7 +270,10 @@ class ScreenDetector(
                 val valid = area - ign
                 if (valid > area / 2) {
                     val score = box(ballI, cx, cy, h).toFloat() / valid
-                    if (score > 0.85f) cands.add(Triple(cx, cy, score))
+                    // centre must be solid too (rejects the game's hollow aim ring)
+                    if (score > 0.85f && box(ballI, cx, cy, hIn).toFloat() / areaIn > 0.9f) {
+                        cands.add(Triple(cx, cy, score))
+                    }
                 }
                 cx += 2
             }
@@ -292,8 +301,8 @@ class ScreenDetector(
         // 7. direction of the game's own thin white aim line leaving the cue ball
         fun whiteAt(px: Int, py: Int): Boolean {
             if (px < 1 || py < 1 || px >= tw - 1 || py >= th - 1) return false
-            val idx = py * tw + px
-            return white[idx] || white[idx - 1] || white[idx + 1] || white[idx - tw] || white[idx + tw]
+            for (yy in py - 1..py + 1) for (xx in px - 1..px + 1) if (lineW[yy * tw + xx]) return true
+            return false
         }
         fun rayScore(a: Double): Int {
             val c = cos(a).toFloat()
@@ -325,6 +334,25 @@ class ScreenDetector(
             da += 0.1
         }
         val dir = PointF(cos(fine).toFloat(), sin(fine).toFloat())
+
+        // the game's line ends at its own aim ring; that ring is not a ball
+        run {
+            var t = 1.5f * rc
+            var last = t
+            var gap = 0
+            while (t < tw + th) {
+                if (whiteAt((cue.x + dir.x * t).toInt(), (cue.y + dir.y * t).toInt())) {
+                    last = t; gap = 0
+                } else {
+                    gap++
+                    if (gap > 15) break
+                }
+                t += 1f
+            }
+            val ringX = cue.x + dir.x * (last + rc)
+            val ringY = cue.y + dir.y * (last + rc)
+            balls.removeAll { it !== cue && hypot(it.x - ringX, it.y - ringY) < 1.5f * rc }
+        }
 
         // 8. physics: follow the cue ball, bounce off cushions, find the first ball it touches
         val minX = rc
