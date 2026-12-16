@@ -5,6 +5,9 @@ on:
     branches: [downloader]
   workflow_dispatch:   # Actions tab se "Run workflow" dabakar naya EXE (latest yt-dlp ke saath)
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -31,3 +34,11 @@ jobs:
         with:
           name: Downloader-EXE
           path: dist/Downloader.exe
+
+      - name: Publish to Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete downloader-latest --cleanup-tag -y || true
+          gh release create downloader-latest dist/Downloader.exe --target ${{ github.sha }} --title "Downloader EXE" --notes "YouTube & Facebook Downloader - Windows EXE"
