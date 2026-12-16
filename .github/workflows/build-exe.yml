@@ -1,0 +1,33 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [downloader]
+  workflow_dispatch:   # Actions tab se "Run workflow" dabakar naya EXE (latest yt-dlp ke saath)
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -U yt-dlp imageio-ffmpeg pyinstaller
+
+      - name: Check ffmpeg
+        run: python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+
+      - name: Build EXE
+        run: pyinstaller --onefile --windowed --name Downloader --collect-all imageio_ffmpeg --collect-all yt_dlp downloader.py
+
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: Downloader-EXE
+          path: dist/Downloader.exe
