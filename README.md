@@ -1,12 +1,14 @@
-# YouTube & Facebook Downloader
+# ClipNest — YouTube & Facebook Downloader
 
-Simple Windows app: link paste karein, quality chunein (Best / 1080p / 720p / 480p / 360p), Download dabaein.
+Dark, modern Windows app:
+- Link paste karein → thumbnail, title, channel aur lambai ka preview
+- Video ki asli quality list (360p se 4K tak) ya **MP3** audio
+- Progress, speed, baqi waqt, **Cancel**
+- Download history (pichle 50 downloads) aur "Kholo" button
 
 ## EXE kaise milega
-1. Repo ke **Actions** tab mein jaiye.
-2. Sabse upar wala "Build Windows EXE" run kholiye (green tick ka intezar kijiye).
-3. Neeche **Artifacts** mein `Downloader-EXE` download kijiye, zip kholiye, `Downloader.exe` chalaiye.
+Repo ke **Releases** mein `downloader-latest` → `ClipNest.exe`.
 
-YouTube kabhi kabhi badal jata hai. Download band ho jaye to Actions → "Build Windows EXE" → **Run workflow** dabaiye, naya EXE latest yt-dlp ke saath ban jayega.
+YouTube kabhi kabhi badal jata hai. Download band ho jaye to **Actions → Build ClipNest EXE → Run workflow** dabaiye; latest yt-dlp ke saath naya EXE ban jayega.
 
 Sirf apni ya permission wali videos download karein.
